@@ -20,8 +20,8 @@ export const PHOTOZ_PAGE_SIZE = 5000;
 
 export const DEFAULT_PHOTOZ = {
   factor: 5,
-  maxRadiusDeg: 1,
-  shape: 'circle',
+  maxRadiusDeg: 0.25,
+  shape: 'square',
   sourceSize: 8,
   colormap: DEFAULT_COLORMAP,
   zMin: PHOTOZ_Z_BOUNDS[0],
@@ -30,6 +30,13 @@ export const DEFAULT_PHOTOZ = {
 
 // Chaves de Settings.photoz além de tableId e showOnOpen.
 const PARAM_KEYS = Object.keys(DEFAULT_PHOTOZ);
+
+// Filtros opcionais por coluna (só aparecem se a tabela tiver a coluna; ver
+// survey_column/source_column em photoz_tables). Chave -> campo da tabela.
+export const PHOTOZ_FILTERS = [
+  { key: 'survey', column: 'survey_column', label: 'Survey' },
+  { key: 'source', column: 'source_column', label: 'Source' },
+];
 
 /** Parâmetros efetivos: defaults + o que estiver salvo no Settings. */
 export function photozParamsFromSettings(saved) {

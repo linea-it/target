@@ -291,3 +291,6 @@ docker-compose-canvas.yml
 
 # playwright-mcp
 .playwright-mcp/
+
+# Amostras locais de dados (arquivos grandes, não versionar)
+data_sample/

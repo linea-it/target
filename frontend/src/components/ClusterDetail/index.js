@@ -193,7 +193,7 @@ export default function ClusterDetail(props) {
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title={photoz.tables.length > 0 ? 'Photo-z catalog' : 'No photo-z table available'}>
+            <Tooltip title={photoz.tables.length > 0 ? 'Photo-z catalogs' : 'No photo-z table available'}>
               <span>
                 <IconButton
                   aria-label="photoz-catalog"

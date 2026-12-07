@@ -8,11 +8,16 @@ from PUBLIC_CATALOGS + request.user.is_staff, never from the client payload.
 """
 
 import copy
+import re
+from pathlib import Path
 
 from django.conf import settings
 from rest_framework.exceptions import PermissionDenied
 
 from dblinea import MyDB
+from dblinea import ParquetDB
+from dblinea.parquetdb import ParquetPathError
+from dblinea.parquetdb import resolve_parquet_path
 from target.metadata.annotation import ensure_annotation_columns
 from target.metadata.public_catalogs import PUBLIC_CATALOGS
 from target.users.models import User
@@ -121,7 +126,6 @@ def register_table(user, data):
     still runs on top of this for UCD assignment; register_derived_table()
     (below) instead fills UCDs automatically from a source table.
     """
-    from target.metadata.models import Column
     from target.metadata.models import Schema
     from target.metadata.models import Table
 
@@ -174,13 +178,30 @@ def register_table(user, data):
         size=stats.get("total_bytes"),
     )
 
-    # Criar o registro das colunas da tabela.
-    # As colunas reservadas para avaliação (meta_quality_flag,
-    # meta_comment) ficam de fora do catálogo de Column: não aparecem
-    # no grid nem no mapeamento de UCDs, apenas fluem "de graça" nas
-    # linhas retornadas por MyDB.query() (SELECT *).
-    columns = db.describe_table(tablename=table.name)
-    for c in columns:
+    create_table_columns(table, db)
+
+    # Todo catálogo registrado nasce com Settings (valores default do model):
+    # sem ele o frontend não tem imagem default para o Aladin.
+    create_table_settings(table)
+
+    table.refresh_from_db()
+
+    return table
+
+
+def create_table_columns(table, db):
+    """Cria o registro das colunas da tabela a partir do describe do reader
+    (MyDB ou ParquetDB).
+
+    As colunas reservadas para avaliação (meta_quality_flag, meta_comment)
+    ficam de fora do catálogo de Column: não aparecem no grid nem no
+    mapeamento de UCDs, apenas fluem "de graça" nas linhas retornadas por
+    MyDB.query() (SELECT *).
+    """
+    from target.metadata.models import Column
+    from target.metadata.models import Table
+
+    for c in db.describe_table(tablename=table.name):
         if c.get("name") in Table.RESERVED_ANNOTATION_COLUMNS:
             continue
         Column.objects.create(
@@ -191,12 +212,81 @@ def register_table(user, data):
             order=c.get("order"),
         )
 
-    # Todo catálogo registrado nasce com Settings (valores default do model):
-    # sem ele o frontend não tem imagem default para o Aladin.
+
+def parquet_table_name(file_path):
+    """Nome do catálogo derivado do arquivo: stem em minúsculas, só
+    [a-z0-9_], começando por letra ou _ (é o nome da view no DuckDB).
+    """
+    stem = Path(file_path).name.removesuffix(".parquet")
+    name = re.sub(r"[^a-z0-9_]+", "_", stem.lower()).strip("_") or "catalog"
+    if name[0].isdigit():
+        name = f"_{name}"
+    return name
+
+
+def register_parquet_table(user, data):
+    """Registra um arquivo parquet de PARQUET_CATALOGS_DIR como catálogo
+    público e somente leitura, no schema lógico PARQUET_SCHEMA_NAME (dono:
+    usuário de sistema, igual aos schemas de PUBLIC_CATALOGS). Só admin.
+    As UCDs são associadas depois, no mesmo wizard das tabelas do banco.
+    """
+    from target.metadata.models import Schema
+    from target.metadata.models import Table
+
+    if not user.is_staff:
+        msg = "Only admins can register parquet catalogs."
+        raise PublicSchemaPermissionError(msg)
+
+    catalog_type = data.get("catalog_type") or Table.CATALOG_TYPE_PHOTOZ
+    if catalog_type not in Table.PARQUET_CATALOG_TYPES:
+        allowed = ", ".join(Table.PARQUET_CATALOG_TYPES)
+        msg = f"Parquet catalogs must be of type: {allowed}."
+        raise TableRegistrationError(msg)
+
+    file_path = (data.get("file_path") or "").strip()
+    try:
+        resolve_parquet_path(file_path)
+    except ParquetPathError as e:
+        raise TableRegistrationError(str(e)) from e
+
+    if Table.objects.filter(
+        source_kind=Table.SOURCE_KIND_PARQUET,
+        file_path=file_path,
+    ).exists():
+        msg = f"Parquet file {file_path} already registered"
+        raise TableRegistrationError(msg)
+
+    schema = Schema.objects.get_or_create(
+        owner=get_catalog_system_user(),
+        name=settings.PARQUET_SCHEMA_NAME,
+        defaults={"is_public": True},
+    )[0]
+
+    base_name = parquet_table_name(file_path)
+    name = base_name
+    suffix = 1
+    while Table.objects.filter(schema=schema, name=name).exists():
+        suffix += 1
+        name = f"{base_name}_{suffix}"
+
+    db = ParquetDB(file_path=file_path, tablename=name)
+    stats = db.get_table_status()
+
+    table = Table.objects.create(
+        schema=schema,
+        name=name,
+        title=data.get("title") or name,
+        description=data.get("description") or "",
+        catalog_type=catalog_type,
+        source_kind=Table.SOURCE_KIND_PARQUET,
+        file_path=file_path,
+        nrows=stats.get("row_estimate"),
+        size=stats.get("total_bytes"),
+    )
+    create_table_columns(table, db)
     create_table_settings(table)
 
     table.refresh_from_db()
-
     return table
 
 
@@ -230,6 +320,9 @@ def create_table_settings(table, source_table=None):
 def register(user, data):
     # Register main table
     from target.metadata.models import Table
+
+    if data.get("source_kind") == Table.SOURCE_KIND_PARQUET:
+        return register_parquet_table(user, data)
 
     table = register_table(user, data)
 

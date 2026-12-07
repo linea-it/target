@@ -7,6 +7,10 @@ import { useQuery } from '@tanstack/react-query'
 import { publicSchemas } from '@/services/Metadata';
 import { useAuth } from '@/contexts/AuthContext';
 
+// Valor especial do select: registrar um arquivo parquet em vez de uma
+// tabela de schema público.
+export const PARQUET_SOURCE = '__parquet__';
+
 export default function AdminSchemaSelect({ onChange, value }) {
   const { user } = useAuth();
 
@@ -28,7 +32,7 @@ export default function AdminSchemaSelect({ onChange, value }) {
     <TextField
       id="admin-schema-select"
       select
-      label="Register from a public schema (admin only)"
+      label="Register from a public schema or parquet file (admin only)"
       helperText="Leave empty to register from your own tables"
       fullWidth
       disabled={isLoading}
@@ -50,6 +54,7 @@ export default function AdminSchemaSelect({ onChange, value }) {
           {schema}
         </MenuItem>
       ))}
+      <MenuItem value={PARQUET_SOURCE}>Parquet files</MenuItem>
     </TextField>
   )
 }

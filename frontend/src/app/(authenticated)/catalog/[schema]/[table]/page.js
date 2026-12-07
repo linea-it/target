@@ -97,7 +97,8 @@ export default function CatalogDetail({ params }) {
               <SettingsIcon />
             </IconButton>
           )}
-          {catalog.is_public && (
+          {/* A cópia roda no Daiquiri (TAP), que não lê catálogos em parquet. */}
+          {catalog.is_public && catalog.source_kind !== 'parquet' && (
             <Button
               variant="outlined"
               size="small"

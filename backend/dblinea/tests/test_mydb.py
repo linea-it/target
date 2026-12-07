@@ -139,7 +139,18 @@ def test_area_box_crosses_ra_360():
 def test_area_box_touching_pole_has_no_ra_restriction():
     sql = _sql(_mydb().area_clause(_clusters_table(), _area("box", 10, -89.5, 1)))
     assert "dec_deg BETWEEN -90.0 AND -88.5" in sql
-    assert "ra_deg" not in sql
+    # O quadrado não restringe RA; ra só aparece no filtro exato do círculo.
+    assert "ra_deg BETWEEN" not in sql
+    assert "ra_deg >=" not in sql
+    assert "ra_deg <=" not in sql
+
+
+def test_area_box_adds_exact_circle_filter():
+    sql = _sql(_mydb().area_clause(_clusters_table(), _area("box", 10, 0, 1)))
+    # cos(1 grau): fora do círculo, mesmo dentro do quadrado, fica de fora.
+    assert "sin(radians(clusters.dec_deg))" in sql
+    assert "cos(radians(clusters.ra_deg - 10.0))" in sql
+    assert ">= 0.9998476951563913" in sql
 
 
 def test_debug_query_with_area_and_url_filters(capsys):
@@ -161,3 +172,19 @@ def test_debug_query_with_area_and_url_filters(capsys):
     out = capsys.readouterr().out
     assert "BETWEEN -1.0 AND 1.0" in out
     assert "could not render" not in out
+
+
+def test_area_distance_order_compiles_for_postgres():
+    tbl = Table(
+        "clusters",
+        MetaData(schema="mydb_someuser"),
+        Column("ra", Float),
+        Column("dec", Float),
+    )
+    area = {"ra": 30.0, "dec": -5.0, "ra_col": "ra", "dec_col": "dec"}
+    sql = str(
+        MyDB.area_distance_order(tbl, area).compile(dialect=postgresql.dialect()),
+    )
+    assert "sin(radians(mydb_someuser.clusters.dec))" in sql
+    assert "cos(radians(mydb_someuser.clusters.ra - " in sql
+    assert sql.endswith("DESC")
