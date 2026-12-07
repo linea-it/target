@@ -14,17 +14,19 @@ import Typography from '@mui/material/Typography';
 import ShapeSelect from '@/components/Aladin/CatalogControls/ShapeSelect';
 import ColormapSelect from '@/components/Aladin/CatalogControls/ColormapSelect';
 import { MAX_SEARCH_FACTOR, MAX_SEARCH_RADIUS_DEG } from '@/components/Aladin/neighborClusters';
-import { PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP, photozParamsFromSettings } from '@/components/Aladin/photoz';
+import { PHOTOZ_CENTER_CLUSTER, PHOTOZ_CENTER_TARGET, PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP, photozParamsFromSettings } from '@/components/Aladin/photoz';
 import { colormapGradientCss } from '@/components/Aladin/photozColors';
 import { usePhotozTables } from '@/components/Aladin/usePhotoz';
 
 /**
  * Default do photo-z (Settings.photoz): tabela de photo-z, raio da busca
  * (fator × raio do cluster, com teto), shape, tamanho, escala de cor,
- * intervalo de z e se o overlay já abre visível no Aladin do Cluster Detail.
+ * intervalo de z e se o overlay já abre visível no Aladin.
  * `value` é o dict salvo ({} = sem default); `onChange` recebe o dict novo.
+ * `centerKind` = 'target' esconde o fator: o raio da busca é o raio em graus.
  */
-export default function PhotozSettingsCard({ value, onChange }) {
+export default function PhotozSettingsCard({ value, onChange, centerKind = PHOTOZ_CENTER_CLUSTER }) {
+  const isTarget = centerKind === PHOTOZ_CENTER_TARGET;
   const { data: tables = [], isLoading } = usePhotozTables();
   const params = photozParamsFromSettings(value);
   const selected = tables.find(t => t.id === value?.tableId);
@@ -65,8 +67,9 @@ export default function PhotozSettingsCard({ value, onChange }) {
       <CardContent>
         <Typography variant="h6" gutterBottom>Photo-z</Typography>
         <Typography variant="body2" color="text.secondary" mb={2}>
-          Default photo-z table for the Aladin viewer: sources around the selected cluster
-          (cluster radius times a factor), colored by their photo-z value.
+          {isTarget
+            ? 'Default photo-z table for the Aladin viewer: sources within the search radius around the selected target, colored by their photo-z value.'
+            : 'Default photo-z table for the Aladin viewer: sources around the selected cluster (cluster radius times a factor), colored by their photo-z value.'}
         </Typography>
         {!isLoading && tables.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
@@ -90,7 +93,7 @@ export default function PhotozSettingsCard({ value, onChange }) {
               <ShapeSelect value={params.shape} onChange={(shape) => save({ shape })} />
             </Stack>
             <Stack direction="row" spacing={4}>
-              <Box sx={{ flex: 1 }}>
+              {!isTarget && (<Box sx={{ flex: 1 }}>
                 <Typography id="photoz-settings-factor-label" variant="body2" color="text.secondary">
                   Search radius (× cluster radius)
                 </Typography>
@@ -105,10 +108,10 @@ export default function PhotozSettingsCard({ value, onChange }) {
                   valueLabelDisplay="auto"
                   disabled={disabled}
                 />
-              </Box>
+              </Box>)}
               <Box sx={{ flex: 1 }}>
                 <Typography id="photoz-settings-max-radius-label" variant="body2" color="text.secondary">
-                  Max search radius (deg)
+                  {isTarget ? 'Search radius (deg)' : 'Max search radius (deg)'}
                 </Typography>
                 <Slider
                   aria-labelledby="photoz-settings-max-radius-label"

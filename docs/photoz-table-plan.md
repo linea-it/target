@@ -63,6 +63,29 @@ escolhida pelo usuário, filtrada pelo intervalo de z.
 - Removidos `hipsCatalogs.js`, `useHipsCatalogDefaults.js` e
   `PhotozHipsSettingsCard.js`.
 
+### Photo-z no Target Detail
+
+O mesmo overlay existe nos catálogos de targets (`catalog_type = "target"`).
+Funciona no Target Viewer e no CAnVAS.
+
+- Ele aparece em dois lugares:
+  - no botão da toolbar do painel do catálogo (`components/TargetDetail`);
+  - numa toolbar acima do Aladin na página Object Detail
+    (`containers/TargetDetail`).
+- `usePhotoz(catalog, record, centerKind)`:
+  - com `centerKind = 'target'`, o raio da busca é o próprio
+    `maxRadiusDeg`, já que o alvo não tem raio;
+  - o fator é ignorado;
+  - o teto de 1° continua valendo (`photozSearchRadiusDeg` em `photoz.js`).
+- `PhotozCatalogDialog` e `PhotozSettingsCard`:
+  - escondem o fator para targets;
+  - chamam o raio de "Search radius (deg)".
+- Os Settings dos catálogos de targets ganham o card de photo-z, com o mesmo
+  `Settings.photoz` dos clusters. Clusters vizinhos continuam só para
+  clusters.
+- As próprias tabelas de photo-z, que também abrem no `TargetDetail`, não
+  ganham o overlay.
+
 ## Pendências
 
 - Testar com a tabela real de photo-z quando ela existir:
