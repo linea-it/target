@@ -17,6 +17,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_SURVEY_ID } from "@/components/Aladin/useAladin";
 import NeighborClustersSettingsCard from "@/containers/CatalogSettings/NeighborClustersSettingsCard";
 import PhotozSettingsCard from "@/containers/CatalogSettings/PhotozSettingsCard";
+import { PHOTOZ_CENTER_TARGET } from "@/components/Aladin/photoz";
 
 
 export default function SettingsForm() {
@@ -161,7 +162,17 @@ export default function SettingsForm() {
         </CardContent>
       </Card>
 
-      {/* Clusters vizinhos e photo-z só existem no Aladin do Cluster Detail. */}
+      {/* Clusters vizinhos só existem no Cluster Detail; o photo-z também
+          existe no Target Detail. */}
+      {catalog?.catalog_type === 'target' && (
+        <Stack spacing={4} mt={4}>
+          <PhotozSettingsCard
+            value={editedSettings?.photoz}
+            onChange={(value) => update('photoz', value)}
+            centerKind={PHOTOZ_CENTER_TARGET}
+          />
+        </Stack>
+      )}
       {catalog?.catalog_type === 'cluster' && (
         <Stack spacing={4} mt={4}>
           <NeighborClustersSettingsCard

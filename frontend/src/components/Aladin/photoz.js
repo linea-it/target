@@ -1,4 +1,4 @@
-// Config do overlay de photo-z do Aladin (Cluster Detail).
+// Config do overlay de photo-z do Aladin (Cluster Detail e Target Detail).
 // As fontes vêm de uma tabela de photo-z registrada (catalog_type 'photoz',
 // coluna de z com a UCD src.redshift.phot), por uma busca por área no
 // endpoint data/ ao redor do cluster exibido (raio do cluster × fator,
@@ -8,6 +8,7 @@
 // do catálogo (Settings.photoz).
 
 import { DEFAULT_COLORMAP } from './photozColors';
+import { MAX_SEARCH_RADIUS_DEG, neighborSearchRadiusDeg } from './neighborClusters';
 
 // Limites do slider de intervalo de z: a tabela não informa min/max de z.
 export const PHOTOZ_Z_BOUNDS = [0, 2];
@@ -37,6 +38,20 @@ export const PHOTOZ_FILTERS = [
   { key: 'survey', column: 'survey_column', label: 'Survey' },
   { key: 'source', column: 'source_column', label: 'Source' },
 ];
+
+// Em volta de quê a busca é feita. No Cluster Detail o raio é o raio do
+// cluster × fator (com teto). No Target Detail o alvo não tem raio, então o
+// raio da busca é o próprio maxRadiusDeg e o fator não é usado.
+export const PHOTOZ_CENTER_CLUSTER = 'cluster';
+export const PHOTOZ_CENTER_TARGET = 'target';
+
+/** Raio da busca (graus) conforme o tipo de centro. */
+export function photozSearchRadiusDeg(record, settings, params, centerKind = PHOTOZ_CENTER_CLUSTER) {
+  if (centerKind === PHOTOZ_CENTER_TARGET) {
+    return Math.min(params.maxRadiusDeg, MAX_SEARCH_RADIUS_DEG);
+  }
+  return neighborSearchRadiusDeg(record, settings, params);
+}
 
 /** Parâmetros efetivos: defaults + o que estiver salvo no Settings. */
 export function photozParamsFromSettings(saved) {
