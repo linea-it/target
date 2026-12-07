@@ -21,13 +21,15 @@ import ShapeSelect from '@/components/Aladin/CatalogControls/ShapeSelect';
 import ColormapSelect from '@/components/Aladin/CatalogControls/ColormapSelect';
 import { colormapGradientCss } from '@/components/Aladin/photozColors';
 import { MAX_SEARCH_FACTOR, MAX_SEARCH_RADIUS_DEG, formatAngle } from '@/components/Aladin/neighborClusters';
-import { PHOTOZ_PAGE_SIZE, PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP } from '@/components/Aladin/photoz';
+import { PHOTOZ_FILTERS, PHOTOZ_PAGE_SIZE, PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP } from '@/components/Aladin/photoz';
+import ColumnValuesFilter from './ColumnValuesFilter';
 
 /**
  * Diálogo do photo-z: fontes de uma tabela de photo-z ao redor do cluster
  * exibido, cada uma desenhada com o shape escolhido e a cor do seu z no
  * colormap. O usuário escolhe a tabela, o raio da busca (fator × raio do
- * cluster, com teto), o intervalo de z (filtra a busca) e o estilo.
+ * cluster, com teto), o intervalo de z e, se a tabela tiver as colunas, os
+ * surveys/sources (filtram a busca) e o estilo.
  *
  * `photoz` é o retorno do usePhotoz do componente que abre o diálogo (o
  * estado vive lá e no useAladin, não aqui).
@@ -40,6 +42,8 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
     setTableId,
     params,
     setParams,
+    filters,
+    setFilter,
     enabled,
     show,
     remove,
@@ -112,7 +116,7 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
         {hasMore && (
           <Alert severity="warning">
             More than {PHOTOZ_PAGE_SIZE} sources in this area: only part of them is shown.
-            Reduce the search radius or the photo-z range.
+            Reduce the search radius, the photo-z range or filter by survey/source.
           </Alert>
         )}
       </Stack>
@@ -121,7 +125,7 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Photo-z catalog</DialogTitle>
+      <DialogTitle>Photo-z catalogs</DialogTitle>
       <DialogContent>
         {!hasTables ? (
           <Typography variant="body2" color="text.secondary" mt={1}>
@@ -235,6 +239,20 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
                 </Typography>
               </Stack>
             </Stack>
+
+            {/* Sempre visíveis; desabilitados se a tabela não tiver a coluna. */}
+            {PHOTOZ_FILTERS.map(({ key, column, label }) => (
+              <ColumnValuesFilter
+                key={`${table?.id}-${key}`}
+                tableId={table?.id}
+                column={table?.[column] ?? null}
+                label={label}
+                value={filters[key]}
+                onChange={(values) => setFilter(key, values)}
+                disabled={!table?.[column]}
+                helperText={table && !table[column] ? `This table has no ${key} column` : undefined}
+              />
+            ))}
 
             {renderStatus()}
           </Stack>

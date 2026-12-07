@@ -7,7 +7,8 @@ import Alert from '@mui/material/Alert';
 import AlertTitle from '@mui/material/AlertTitle';
 
 import RegisterCatalogToolbar from "./Toolbar";
-import AdminSchemaSelect from "./AdminSchemaSelect";
+import AdminSchemaSelect, { PARQUET_SOURCE } from "./AdminSchemaSelect";
+import ParquetFileSelect from "@/components/ParquetFileSelect";
 import { useRegisterCatalog } from "@/contexts/RegisterCatalogContext";
 import UserTableSelect from "@/components/UserTableSelect";
 import RelatedTableSelect from "@/components/RelatedTableSelect";
@@ -43,6 +44,30 @@ export default function RegisterCatalogBasicInformation() {
     }
   })
 
+
+  // Catálogos em parquet: só admin e só photo-z.
+  const isParquet = adminSchema === PARQUET_SOURCE
+
+  const handleAdminSchemaChange = (value) => {
+    setAdminSchema(value)
+    if (value === PARQUET_SOURCE) {
+      setCatalog({
+        ...catalog,
+        catalog_type: 'photoz',
+        related_table_name: '',
+        source_kind: 'parquet',
+        file_path: '',
+        schema: '',
+        table: '',
+      })
+    } else if (catalog.source_kind === 'parquet') {
+      setCatalog({ ...catalog, source_kind: 'database', file_path: '', schema: '', table: '' })
+    }
+  }
+
+  const onSelectParquetFile = (value) => {
+    setCatalog({ ...catalog, file_path: value })
+  }
 
   const handleNext = () => {
     mutation.mutate(catalog)
@@ -80,7 +105,8 @@ export default function RegisterCatalogBasicInformation() {
     })
   }
 
-  const isValid = catalog.title && catalog.schema && catalog.table ? true : false
+  const hasSource = isParquet && !catalog.id ? catalog.file_path : catalog.schema && catalog.table
+  const isValid = catalog.title && hasSource ? true : false
   const mainTableValue = catalog.schema && catalog.table ? `${catalog.schema}.${catalog.table}` : ''
 
   return (
@@ -90,7 +116,7 @@ export default function RegisterCatalogBasicInformation() {
       noValidate
       autoComplete="off"
     >
-      {!catalog.id && (<AdminSchemaSelect value={adminSchema} onChange={setAdminSchema} />)}
+      {!catalog.id && (<AdminSchemaSelect value={adminSchema} onChange={handleAdminSchemaChange} />)}
 
       {/* Com clusters habilitados também é possível registrar tabelas de
           photo-z, usadas no Aladin do Cluster Detail. */}
@@ -102,7 +128,8 @@ export default function RegisterCatalogBasicInformation() {
           name="catalog_type"
           value={catalog.catalog_type}
           select
-          disabled={!!catalog.id}
+          disabled={!!catalog.id || isParquet}
+          helperText={isParquet ? 'Parquet files can only be registered as Photo-z catalogs' : undefined}
           onChange={handleTypeChange}
         >
           <MenuItem key="cluster-option" value="cluster">Cluster</MenuItem>
@@ -111,7 +138,14 @@ export default function RegisterCatalogBasicInformation() {
       )}
 
       {catalog.id ? (
-        <TextField label="Table" variant="outlined" fullWidth value={`${catalog.schema}.${catalog.table}`} disabled />
+        <TextField
+          label={catalog.source_kind === 'parquet' ? 'Parquet file' : 'Table'}
+          variant="outlined"
+          fullWidth
+          value={catalog.source_kind === 'parquet' ? catalog.file_path : `${catalog.schema}.${catalog.table}`}
+          disabled />
+      ) : isParquet ? (
+        <ParquetFileSelect onChange={onSelectParquetFile} value={catalog.file_path || ''} />
       ) : adminSchema ? (
         <RegistrableSchemaTableSelect
           schema={adminSchema}

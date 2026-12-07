@@ -375,6 +375,16 @@ APPLICATION_TITLE = env("APPLICATION_TITLE", default="Target Viewer")
 USER_SCHEMA_PREFIX = env("MYDB_SCHEMA_PREFIX", default="mydb_")
 MYDB_QUOTA_MB = env.int("MYDB_QUOTA_MB", default=10240)  # 10 GB
 
+# Catálogos em arquivo Parquet (lidos via DuckDB)
+# ------------------------------------------------------------------------------
+# Diretório com os arquivos .parquet que um admin pode registrar como catálogo.
+PARQUET_CATALOGS_DIR = env("PARQUET_CATALOGS_DIR", default="/data")
+# Schema lógico (só no Canvas, não existe no banco) dos catálogos em parquet.
+PARQUET_SCHEMA_NAME = env("PARQUET_SCHEMA_NAME", default="parquet_catalogs")
+# Limites de cada conexão DuckDB (uma por request).
+DUCKDB_THREADS = env.int("DUCKDB_THREADS", default=2)
+DUCKDB_MEMORY_LIMIT = env("DUCKDB_MEMORY_LIMIT", default="1GB")
+
 # LINEA Daiquiri (TAP service integration, issue #197)
 # ------------------------------------------------------------------------------
 # Base URL of the Daiquiri instance backing the public catalogs' TAP service.

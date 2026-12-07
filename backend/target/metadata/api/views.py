@@ -18,7 +18,11 @@ from sqlalchemy.exc import ProgrammingError
 
 from dblinea import MyDB
 from dblinea.mydb import AREA_METHOD_BOX
+from dblinea.mydb import AREA_METHOD_Q3C
 from dblinea.mydb import AREA_METHODS
+from dblinea.parquetdb import ParquetPathError
+from dblinea.parquetdb import list_parquet_files
+from dblinea.parquetdb import resolve_parquet_path
 from target.metadata.annotation import ReservedColumnConflictError
 from target.metadata.annotation import TableNotInDatabaseError
 from target.metadata.annotation import ensure_annotation_columns_lazy
@@ -44,6 +48,7 @@ from target.metadata.notebook_utils import _render_notebook_html
 from target.metadata.notebook_utils import _sanitize_scalar
 from target.metadata.notebook_utils import sanitize_data
 from target.metadata.public_catalogs import PUBLIC_CATALOGS
+from target.metadata.readers import get_reader_db
 from target.metadata.tasks import generate_catalog_diagnostic
 from target.metadata.tasks import run_materialization_job
 
@@ -119,6 +124,79 @@ def _validate_result_table_name(name, *, owner_username):
     return None
 
 
+# Máximo de valores distintos devolvidos por column_values.
+MAX_COLUMN_VALUES = 1000
+
+# Colunas de filtro do overlay de photo-z, achadas pelo nome (sem UCD).
+PHOTOZ_FILTER_COLUMNS = ("survey", "source")
+
+
+def _photoz_filter_columns(table):
+    """{"survey_column": <nome>|None, "source_column": <nome>|None}, pelo
+    nome da coluna (sem diferenciar maiúsculas)."""
+    by_lower = {c.name.lower(): c.name for c in table.columns.all()}
+    return {f"{name}_column": by_lower.get(name) for name in PHOTOZ_FILTER_COLUMNS}
+
+
+def _parquet_file_exists(table):
+    try:
+        resolve_parquet_path(table.file_path)
+    except ParquetPathError:
+        return False
+    return True
+
+
+def _parquet_data_error(table, area):
+    """Resposta de erro do data/ de um catálogo parquet, ou None se ok."""
+    if area is not None and area["method"] == AREA_METHOD_Q3C:
+        return Response(
+            {
+                "error": (
+                    "Cone search (q3c) is not available for parquet "
+                    "catalogs. Use cone_method=box."
+                ),
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not _parquet_file_exists(table):
+        return Response(
+            {"error": f"Parquet file {table.file_path} not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return None
+
+
+def _query_error_response(error, table, area):
+    """Resposta para um erro conhecido da query do data/, ou None para
+    deixar o erro subir."""
+    if isinstance(error, ValueError):
+        # Só o reader de parquet valida a ordenação (coluna inexistente).
+        if not table.is_parquet:
+            return None
+        return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+    # cone_method=q3c num banco sem a extensão q3c.
+    if area is None or "q3c_radial_query" not in str(error):
+        return None
+    return Response(
+        {
+            "error": (
+                "Cone search (q3c) is not available in this database. "
+                "Use cone_method=box."
+            ),
+        },
+        status=status.HTTP_501_NOT_IMPLEMENTED,
+    )
+
+
+def _parquet_not_materializable():
+    # A materialização roda no Daiquiri (TAP), que não enxerga o arquivo.
+    return Response(
+        {"error": "Parquet catalogs cannot be copied into a new catalog."},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class UserTableViewSet(ModelViewSet):
     serializer_class = NestedTableSerializer
     queryset = Table.objects.all()
@@ -135,14 +213,16 @@ class UserTableViewSet(ModelViewSet):
     ordering = ["-created_at"]
 
     def get_permissions(self):
-        if self.action in ("public_schemas", "registrable_schema_tables"):
+        if self.action in (
+            "public_schemas",
+            "registrable_schema_tables",
+            "registrable_parquet_files",
+        ):
             return [permissions.IsAdminUser()]
         return super().get_permissions()
 
     def _get_reader_db(self, table):
-        if table.schema.is_public:
-            return MyDB(schema=table.schema.name)
-        return MyDB(username=self.request.user.username)
+        return get_reader_db(table, self.request.user)
 
     def _owned_or_public_queryset(self):
         """Tables the current user may *read*: their own, or any public
@@ -198,13 +278,18 @@ class UserTableViewSet(ModelViewSet):
         own_tables = set(MyDB(username=request.user.username).get_user_tables())
 
         # List of tables in each distinct public schema present in the result.
-        public_schema_names = {t.schema.name for t in queryset if t.schema.is_public}
+        # Catálogos em parquet não estão no banco: são checados pelo arquivo.
+        public_schema_names = {
+            t.schema.name for t in queryset if t.schema.is_public and not t.is_parquet
+        }
         public_tables_by_schema = {
             name: set(MyDB(schema=name).get_user_tables())
             for name in public_schema_names
         }
 
         def _exists_in_db(t):
+            if t.is_parquet:
+                return _parquet_file_exists(t)
             if t.schema.is_public:
                 return t.name in public_tables_by_schema.get(t.schema.name, set())
             return t.name in own_tables
@@ -233,6 +318,8 @@ class UserTableViewSet(ModelViewSet):
                 "description": request.data.get("description"),
                 "catalog_type": request.data.get("catalog_type"),
                 "related_table_name": request.data.get("related_table_name", None),
+                "source_kind": request.data.get("source_kind"),
+                "file_path": request.data.get("file_path"),
             }
 
             table = register(request.user, data)
@@ -245,6 +332,17 @@ class UserTableViewSet(ModelViewSet):
         except PublicSchemaPermissionError as e:
             content = {"error": str(e)}
             return Response(content, status=status.HTTP_403_FORBIDDEN)
+
+        except TableRegistrationError as e:
+            # Erros de validação do registro de parquet são do cliente (400).
+            # Tabelas do banco mantêm o 500 de sempre.
+            is_parquet = request.data.get("source_kind") == Table.SOURCE_KIND_PARQUET
+            code = (
+                status.HTTP_400_BAD_REQUEST
+                if is_parquet
+                else status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+            return Response({"error": str(e)}, status=code)
 
         except Exception as e:  # noqa: BLE001
             content = {"error": str(e)}
@@ -355,9 +453,47 @@ class UserTableViewSet(ModelViewSet):
                     "table": table.name,
                     "is_public": table.schema.is_public,
                     "z_column": ucds.get(Table.PHOTOZ_UCD),
+                    # Colunas opcionais usadas como filtro no overlay.
+                    **_photoz_filter_columns(table),
                 },
             )
         return Response(results, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"])
+    def column_values(self, request, pk=None):
+        """Valores distintos de uma coluna da tabela (opções de filtro, ex.:
+        survey/source no overlay de photo-z). ?column=<nome>&limit=<n>.
+        """
+        table = get_object_or_404(
+            self._owned_or_public_queryset().prefetch_related("columns"),
+            pk=pk,
+        )
+        column = request.query_params.get("column")
+        if not column or column not in {c.name for c in table.columns.all()}:
+            return Response(
+                {"error": "column must be one of the table columns."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            limit = int(request.query_params.get("limit", MAX_COLUMN_VALUES))
+        except ValueError:
+            limit = MAX_COLUMN_VALUES
+        limit = max(1, min(limit, MAX_COLUMN_VALUES))
+
+        if table.is_parquet and not _parquet_file_exists(table):
+            return Response(
+                {"error": f"Parquet file {table.file_path} not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        values = self._get_reader_db(table).distinct_values(
+            table.name,
+            column,
+            limit=limit,
+        )
+        return Response(
+            {"column": column, "values": [_sanitize_scalar(v) for v in values]},
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=["get"])
     def public_schemas(self, request):
@@ -380,6 +516,19 @@ class UserTableViewSet(ModelViewSet):
             for t in sorted(allowed_tables & live_tables)
             if not is_table_registered(t, schema)
         ]
+        return Response(results, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["get"])
+    def registrable_parquet_files(self, request):
+        """Arquivos parquet de PARQUET_CATALOGS_DIR que ainda não foram
+        registrados como catálogo (só admin)."""
+        registered = set(
+            Table.objects.filter(source_kind=Table.SOURCE_KIND_PARQUET).values_list(
+                "file_path",
+                flat=True,
+            ),
+        )
+        results = [f for f in list_parquet_files() if f["file"] not in registered]
         return Response(results, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"])
@@ -665,6 +814,11 @@ class UserTableViewSet(ModelViewSet):
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+        if table.is_parquet:
+            error_response = _parquet_data_error(table, area)
+            if error_response:
+                return error_response
+
         try:
             parsed_rows, count = self.query_data(
                 table=table,
@@ -675,19 +829,11 @@ class UserTableViewSet(ModelViewSet):
                 ucds=ucds,
                 area=area,
             )
-        except ProgrammingError as e:
-            # cone_method=q3c num banco sem a extensão q3c.
-            if area is None or "q3c_radial_query" not in str(e):
+        except (ValueError, ProgrammingError) as e:
+            error_response = _query_error_response(e, table, area)
+            if error_response is None:
                 raise
-            return Response(
-                {
-                    "error": (
-                        "Cone search (q3c) is not available in this database. "
-                        "Use cone_method=box."
-                    ),
-                },
-                status=status.HTTP_501_NOT_IMPLEMENTED,
-            )
+            return error_response
 
         results = {
             "results": parsed_rows,
@@ -703,6 +849,8 @@ class UserTableViewSet(ModelViewSet):
         # must be a real, browsable catalog table (own or public), not just
         # any row readable via _owned_or_public_queryset().
         table = get_object_or_404(self._listable_queryset(), pk=pk)
+        if table.is_parquet:
+            return _parquet_not_materializable()
 
         filter_model = request.data.get("filter_model") or {}
         try:
@@ -963,6 +1111,8 @@ class UserTableViewSet(ModelViewSet):
         result table; if omitted, one is auto-generated.
         """
         table = get_object_or_404(self._listable_queryset(), pk=pk)
+        if table.is_parquet:
+            return _parquet_not_materializable()
 
         in_progress = MaterializationJob.objects.filter(
             owner=request.user,

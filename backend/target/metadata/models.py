@@ -146,6 +146,36 @@ class Table(models.Model):
         default=False,
     )
 
+    # Origem dos dados: tabela no banco (MyDB) ou arquivo parquet (DuckDB).
+    SOURCE_KIND_DATABASE = "database"
+    SOURCE_KIND_PARQUET = "parquet"
+    SOURCE_KIND_CHOICES = (
+        (SOURCE_KIND_DATABASE, _("database")),
+        (SOURCE_KIND_PARQUET, _("parquet")),
+    )
+    # Tipos de catálogo que podem vir de um arquivo parquet.
+    PARQUET_CATALOG_TYPES = (CATALOG_TYPE_PHOTOZ,)
+
+    source_kind = models.CharField(
+        max_length=10,
+        choices=SOURCE_KIND_CHOICES,
+        default=SOURCE_KIND_DATABASE,
+        verbose_name=_("Source kind"),
+        help_text=_(
+            "Where the catalog data lives: a database table or a parquet file.",
+        ),
+    )
+    file_path = models.CharField(
+        max_length=1024,
+        blank=True,
+        default="",
+        verbose_name=_("File path"),
+        help_text=_(
+            "Parquet file of the catalog, relative to PARQUET_CATALOGS_DIR. "
+            "Only for source_kind=parquet.",
+        ),
+    )
+
     # campo de relação com a própria tabela
     related_table = models.ForeignKey(
         "self",  # referência ao próprio modelo
@@ -225,6 +255,10 @@ class Table(models.Model):
 
     def __str__(self):
         return f"{self.schema.name}.{self.name}"
+
+    @property
+    def is_parquet(self):
+        return self.source_kind == self.SOURCE_KIND_PARQUET
 
     @classmethod
     def required_ucds_for(cls, catalog_type):

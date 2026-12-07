@@ -166,6 +166,8 @@ class NestedTableSerializer(serializers.ModelSerializer[Table]):
             "nrows",
             "size",
             "catalog_type",
+            "source_kind",
+            "file_path",
             "related_table",
             "related_table_name",
             "related_property_id",

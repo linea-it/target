@@ -148,6 +148,11 @@ class MyDB(DBBase):
             clause = self.area_clause(tbl, area)
             stm = stm.where(clause)
             stm_count = stm_count.where(clause)
+            # Sem ordenação explícita, as linhas mais próximas do centro vêm
+            # primeiro: quando o resultado é truncado pelo limit, sobra um
+            # disco ao redor do alvo, não um pedaço qualquer da área.
+            if not ordering:
+                stm = stm.order_by(self.area_distance_order(tbl, area))
 
         # executa o statement
         rows = []
@@ -164,6 +169,26 @@ class MyDB(DBBase):
 
         return rows, count
 
+    def distinct_values(self, tablename, column, limit=1000):
+        """Valores distintos e não nulos de uma coluna, em ordem crescente
+        (ex.: opções de um filtro por survey). No máximo `limit` valores.
+        """
+        tbl = self.sa_table(schema=self.schema, tablename=tablename)
+        if column not in tbl.c:
+            msg = f"Column {column!r} not found in table {tbl.name!r}."
+            raise ValueError(msg)
+        col = tbl.c[column]
+        stm = (
+            select(col)
+            .where(col.isnot(None))
+            .distinct()
+            .order_by(col)
+            .limit(literal_column(str(int(limit))))
+        )
+        with self.get_engine().connect() as con:
+            self._debug_query(stm)
+            return [row[0] for row in con.execute(stm)]
+
     def area_clause(self, tbl, area):
         """Cláusula WHERE da busca por área ao redor de (ra, dec).
 
@@ -172,9 +197,11 @@ class MyDB(DBBase):
 
         - q3c: q3c_radial_query (círculo exato, usa o índice espacial q3c;
           requer a extensão q3c no banco).
-        - box: quadrado em ra/dec que contém o círculo, só com comparações
-          (BETWEEN/OR), sem função especial. Considera o cruzamento de
-          RA = 0/360 e o alargamento em RA por 1/cos(dec).
+        - box: círculo exato sem extensão. Um quadrado em ra/dec que contém
+          o círculo (BETWEEN/OR; considera o cruzamento de RA = 0/360 e o
+          alargamento em RA por 1/cos(dec)) descarta quase tudo de forma
+          barata (índices, estatísticas do parquet). Por cima dele, o filtro
+          exato pela separação angular deixa só o círculo.
         """
         method = area.get("method", AREA_METHOD_Q3C)
         ra_col = area["ra_col"]
@@ -191,10 +218,38 @@ class MyDB(DBBase):
         if method == AREA_METHOD_Q3C:
             return self.q3c_clause(ra_col, dec_col, ra, dec, radius)
         if method == AREA_METHOD_BOX:
-            return self.box_clause(tbl.c[ra_col], tbl.c[dec_col], ra, dec, radius)
+            box = self.box_clause(tbl.c[ra_col], tbl.c[dec_col], ra, dec, radius)
+            # Raio >= 180° cobre o céu todo: o filtro do círculo é dispensável.
+            if radius >= 180.0:  # noqa: PLR2004
+                return box
+            circle = self.cos_separation(tbl, area) >= math.cos(math.radians(radius))
+            return and_(box, circle).self_group()
 
         msg = f"Invalid area method: {method!r}."
         raise ValueError(msg)
+
+    @staticmethod
+    def cos_separation(tbl, area):
+        """Cosseno da separação angular entre cada linha e o centro (ra, dec)
+        da área (lei dos cossenos esférica). Maior = mais perto; comparar
+        cossenos dispensa o acos.
+        """
+        col_ra = tbl.c[area["ra_col"]]
+        col_dec = tbl.c[area["dec_col"]]
+        dec0 = math.radians(float(area["dec"]))
+        ra0 = float(area["ra"])
+
+        return func.sin(func.radians(col_dec)) * math.sin(dec0) + func.cos(
+            func.radians(col_dec),
+        ) * math.cos(dec0) * func.cos(func.radians(col_ra - ra0))
+
+    @classmethod
+    def area_distance_order(cls, tbl, area):
+        """ORDER BY da busca por área: da mais próxima para a mais distante
+        do centro. Só é calculado para as linhas que passaram no filtro da
+        área.
+        """
+        return desc(cls.cos_separation(tbl, area))
 
     def q3c_clause(self, ra_col, dec_col, ra, dec, radius):
         # Identificadores não são parametrizáveis: valida e põe entre aspas.

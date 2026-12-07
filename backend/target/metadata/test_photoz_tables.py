@@ -73,7 +73,12 @@ def client(user):
 
 @pytest.fixture
 def mydb():
-    with mock.patch("target.metadata.api.views.MyDB") as mock_mydb:
+    # O reader vem de target.metadata.readers; views.MyDB ainda é usado na
+    # checagem das colunas de anotação. Os dois recebem o mesmo mock.
+    with (
+        mock.patch("target.metadata.api.views.MyDB") as mock_mydb,
+        mock.patch("target.metadata.readers.MyDB", mock_mydb),
+    ):
         mock_mydb.return_value.query.return_value = (
             [{"coadd_id": 7, "ra": 10.0, "dec": -5.0, "z_mean": 0.42}],
             1,

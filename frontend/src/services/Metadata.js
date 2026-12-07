@@ -17,6 +17,11 @@ export const registrableSchemaTables = (schema) => {
     return api.get("metadata/user_tables/registrable_schema_tables/", { params: { schema } });
 }
 
+// Arquivos parquet de PARQUET_CATALOGS_DIR ainda não registrados (só admin).
+export const registrableParquetFiles = () => {
+    return api.get("metadata/user_tables/registrable_parquet_files/");
+}
+
 export const registerUserTable = (data) => {
     return api.post("metadata/user_tables/", {
         ...data,
@@ -112,7 +117,13 @@ export const getPhotozTables = () => {
 
 // Fontes de uma tabela de photo-z ao redor de (ra, dec): busca por área
 // (box) no endpoint data/, filtrada pelo intervalo de z na coluna zColumn.
-export const getPhotozSources = ({ tableId, ra, dec, radiusDeg, zColumn, zMin, zMax, pageSize }) => {
+// `filters`: {<coluna>: [valores]}; vira <coluna>__in=v1,v2 (listas vazias
+// são ignoradas).
+export const getPhotozSources = ({ tableId, ra, dec, radiusDeg, zColumn, zMin, zMax, pageSize, filters = {} }) => {
+    const inFilters = {}
+    Object.entries(filters).forEach(([column, values]) => {
+        if (column && values?.length) inFilters[`${column}__in`] = values.join(',')
+    })
     return api.get(`metadata/user_tables/${tableId}/data/`, {
         params: {
             cone_ra: ra,
@@ -121,9 +132,15 @@ export const getPhotozSources = ({ tableId, ra, dec, radiusDeg, zColumn, zMin, z
             cone_method: 'box',
             [`${zColumn}__gte`]: zMin,
             [`${zColumn}__lte`]: zMax,
+            ...inFilters,
             pageSize,
         }
     })
+}
+
+// Valores distintos de uma coluna (opções de filtro).
+export const getColumnValues = ({ tableId, column }) => {
+    return api.get(`metadata/user_tables/${tableId}/column_values/`, { params: { column } })
 }
 
 export const getNotebookHtml = ({ tableId, propertyId, recordId }) => {

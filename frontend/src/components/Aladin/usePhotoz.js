@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAladinContext } from './AladinContext';
 import { neighborSearchRadiusDeg } from './neighborClusters';
-import { PHOTOZ_PAGE_SIZE, photozParamsFromSettings, resolvePhotozTable } from './photoz';
-import { getPhotozSources, getPhotozTables } from '@/services/Metadata';
+import { PHOTOZ_FILTERS, PHOTOZ_PAGE_SIZE, photozParamsFromSettings, resolvePhotozTable } from './photoz';
+import { getColumnValues, getPhotozSources, getPhotozTables } from '@/services/Metadata';
 
 /** Tabelas de photo-z que o usuário pode ler (dialog e Settings). */
 export function usePhotozTables() {
@@ -15,6 +15,18 @@ export function usePhotozTables() {
   });
 }
 
+/** Valores distintos de uma coluna da tabela de photo-z (opções de filtro). */
+export function usePhotozColumnValues(tableId, column, enabled = true) {
+  return useQuery({
+    queryKey: ['photozColumnValues', tableId, column],
+    queryFn: async () => (await getColumnValues({ tableId, column })).data?.values ?? [],
+    enabled: enabled && !!tableId && !!column,
+    staleTime: 30 * 60000,
+  });
+}
+
+const EMPTY_FILTERS = Object.fromEntries(PHOTOZ_FILTERS.map(f => [f.key, []]));
+
 /**
  * Fontes de photo-z ao redor do cluster exibido: busca por área numa tabela
  * de photo-z (raio do cluster × fator, limitado a maxRadiusDeg), filtrada
@@ -22,7 +34,8 @@ export function usePhotozTables() {
  *
  * - `enabled` liga a busca e o overlay (Show no dialog, ou showOnOpen do
  *   Settings.photoz); Remove desliga.
- * - Trocar de cluster, tabela, fator, raio máximo ou intervalo de z refaz a
+ * - Trocar de cluster, tabela, fator, raio máximo, intervalo de z ou os
+ *   filtros de survey/source refaz a
  *   busca (está na queryKey); shape, tamanho e colormap só redesenham.
  */
 export function usePhotoz(catalog, record) {
@@ -49,10 +62,28 @@ export function usePhotoz(catalog, record) {
 
   const setParams = (changes) => setParamsState(prev => ({ ...prev, ...changes }));
 
+  // Filtros por survey/source: valores escolhidos no dialog (vazio = todos).
+  const [filters, setFiltersState] = useState(EMPTY_FILTERS);
+  const setFilter = (key, values) => setFiltersState(prev => ({ ...prev, [key]: values }));
+
   const tablesQuery = usePhotozTables();
   const tables = useMemo(() => tablesQuery.data ?? [], [tablesQuery.data]);
   // Tabela salva que o usuário não pode ler é ignorada (usa a primeira).
   const table = resolvePhotozTable(tables, tableId);
+
+  // Trocar de tabela limpa os filtros (os valores são de outra tabela).
+  useEffect(() => {
+    setFiltersState(EMPTY_FILTERS);
+  }, [table?.id]);
+
+  // {<coluna real>: [valores]}, só para as colunas que a tabela tem.
+  const columnFilters = useMemo(() => {
+    const result = {};
+    PHOTOZ_FILTERS.forEach(({ key, column }) => {
+      if (table?.[column] && filters[key]?.length) result[table[column]] = filters[key];
+    });
+    return result;
+  }, [table, filters]);
 
   // O record pode ser de outro catálogo (fica na sessão ao trocar de catálogo).
   const hasRecord = !!record
@@ -63,7 +94,7 @@ export function usePhotoz(catalog, record) {
   const searchRadiusDeg = hasRecord ? neighborSearchRadiusDeg(record, catalog?.settings, params) : null;
 
   const query = useQuery({
-    queryKey: ['photoz', table?.id, record?.meta_id, searchRadiusDeg, params.zMin, params.zMax],
+    queryKey: ['photoz', table?.id, record?.meta_id, searchRadiusDeg, params.zMin, params.zMax, columnFilters],
     queryFn: async () => {
       const start = performance.now();
       const response = await getPhotozSources({
@@ -75,6 +106,7 @@ export function usePhotoz(catalog, record) {
         zMin: params.zMin,
         zMax: params.zMax,
         pageSize: PHOTOZ_PAGE_SIZE,
+        filters: columnFilters,
       });
       return {
         rows: response.data.results ?? [],
@@ -124,6 +156,8 @@ export function usePhotoz(catalog, record) {
     setTableId,
     params,
     setParams,
+    filters,
+    setFilter,
     enabled,
     // Show liga o overlay já visível.
     show: () => {
