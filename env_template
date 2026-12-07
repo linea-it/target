@@ -16,6 +16,8 @@ DATABASE_MYDB_URL=postgres://debug:debug@postgres-18:5432/catalogsdb
 # match your local lsp_daiquiri/.env):
 # DATABASE_MYDB_URL=postgres://postgres:postgres@host.docker.internal:5435/daiquiri_data
 MYDB_SCHEMA_PREFIX=mydb_
+# Diretório (dentro do container) com os catálogos em parquet.
+PARQUET_CATALOGS_DIR=/data
 
 # Redis
 # ------------------------------------------------------------------------------
