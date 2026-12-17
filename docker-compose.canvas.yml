@@ -10,6 +10,7 @@ services:
       - ./backend/:/app:z
       - ./logs/:/logs
       - ./data/tmp:/data
+      - ./data_sample/REF_Z_CLEAN_07_jul_2026.parquet:/data/REF_Z_CLEAN_07_jul_2026.parquet
     env_file:
       - .env
     environment:
