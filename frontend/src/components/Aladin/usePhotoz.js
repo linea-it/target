@@ -2,8 +2,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAladinContext } from './AladinContext';
-import { neighborSearchRadiusDeg } from './neighborClusters';
-import { PHOTOZ_FILTERS, PHOTOZ_PAGE_SIZE, photozParamsFromSettings, resolvePhotozTable } from './photoz';
+import {
+  PHOTOZ_CENTER_CLUSTER,
+  PHOTOZ_FILTERS,
+  PHOTOZ_PAGE_SIZE,
+  photozParamsFromSettings,
+  photozSearchRadiusDeg,
+  resolvePhotozTable,
+} from './photoz';
 import { getColumnValues, getPhotozSources, getPhotozTables } from '@/services/Metadata';
 
 /** Tabelas de photo-z que o usuário pode ler (dialog e Settings). */
@@ -28,9 +34,11 @@ export function usePhotozColumnValues(tableId, column, enabled = true) {
 const EMPTY_FILTERS = Object.fromEntries(PHOTOZ_FILTERS.map(f => [f.key, []]));
 
 /**
- * Fontes de photo-z ao redor do cluster exibido: busca por área numa tabela
- * de photo-z (raio do cluster × fator, limitado a maxRadiusDeg), filtrada
- * pelo intervalo de z, e desenho no Aladin com a cor de cada z.
+ * Fontes de photo-z ao redor do registro exibido: busca por área numa tabela
+ * de photo-z, filtrada pelo intervalo de z, e desenho no Aladin com a cor de
+ * cada z. O raio depende de `centerKind` (ver photozSearchRadiusDeg): no
+ * cluster é o raio do cluster × fator, limitado a maxRadiusDeg; no target é
+ * o próprio maxRadiusDeg.
  *
  * - `enabled` liga a busca e o overlay (Show no dialog, ou showOnOpen do
  *   Settings.photoz); Remove desliga.
@@ -38,7 +46,7 @@ const EMPTY_FILTERS = Object.fromEntries(PHOTOZ_FILTERS.map(f => [f.key, []]));
  *   filtros de survey/source refaz a
  *   busca (está na queryKey); shape, tamanho e colormap só redesenham.
  */
-export function usePhotoz(catalog, record) {
+export function usePhotoz(catalog, record, centerKind = PHOTOZ_CENTER_CLUSTER) {
   const {
     isReady,
     photozOverlay,
@@ -91,7 +99,7 @@ export function usePhotoz(catalog, record) {
     && Number.isFinite(parseFloat(record.meta_ra))
     && Number.isFinite(parseFloat(record.meta_dec));
 
-  const searchRadiusDeg = hasRecord ? neighborSearchRadiusDeg(record, catalog?.settings, params) : null;
+  const searchRadiusDeg = hasRecord ? photozSearchRadiusDeg(record, catalog?.settings, params, centerKind) : null;
 
   const query = useQuery({
     queryKey: ['photoz', table?.id, record?.meta_id, searchRadiusDeg, params.zMin, params.zMax, columnFilters],
@@ -127,7 +135,7 @@ export function usePhotoz(catalog, record) {
       removePhotozSources();
       return;
     }
-    // Erro na busca: não deixa no Aladin as fontes de outro cluster.
+    // Erro na busca: não deixa no Aladin as fontes de outro registro.
     if (query.isError) {
       removePhotozSources();
       return;
@@ -150,6 +158,7 @@ export function usePhotoz(catalog, record) {
     : null;
 
   return {
+    centerKind,
     tables,
     tablesLoading: tablesQuery.isLoading,
     table,

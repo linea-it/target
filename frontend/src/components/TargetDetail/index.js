@@ -10,12 +10,17 @@ import IconButton from '@mui/material/IconButton';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import HideSourceIcon from '@mui/icons-material/HideSource';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
+import GradientIcon from '@mui/icons-material/Gradient';
+import CircularProgress from '@mui/material/CircularProgress';
 import { usePathname } from 'next/navigation';
 import { useAladinContext } from '@/components/Aladin/AladinContext';
 import { useCatalog } from '@/contexts/CatalogContext';
 
 import AladinViewer from '@/components/Aladin/AladinViewer';
 import AnnotationPanel from '@/components/AnnotationPanel';
+import PhotozCatalogDialog from '@/components/Aladin/PhotozCatalogDialog';
+import { usePhotoz } from '@/components/Aladin/usePhotoz';
+import { PHOTOZ_CENTER_TARGET } from '@/components/Aladin/photoz';
 
 
 export default function TargetDetail(props) {
@@ -23,6 +28,12 @@ export default function TargetDetail(props) {
   const pathname = usePathname()
   const { isReady, setTarget, aladinRef, setImageSurvey, toggleMarkerVisibility, takeSnapshot } = useAladinContext();
   const { selectedRecord, catalog } = useCatalog();
+
+  // Fontes de photo-z ao redor do target selecionado. Só para catálogos de
+  // targets: as próprias tabelas de photo-z também abrem neste componente.
+  const showPhotoz = catalog?.catalog_type === 'target';
+  const [photozCatalogOpen, setPhotozCatalogOpen] = React.useState(false);
+  const photoz = usePhotoz(showPhotoz ? catalog : null, selectedRecord, PHOTOZ_CENTER_TARGET);
 
 
 
@@ -102,6 +113,19 @@ export default function TargetDetail(props) {
                 <CameraAltIcon />
               </IconButton>
             </Tooltip>
+            {showPhotoz && (
+              <Tooltip title={photoz.tables.length > 0 ? 'Photo-z catalogs' : 'No photo-z table available'}>
+                <span>
+                  <IconButton
+                    aria-label="photoz-catalog"
+                    disabled={!selectedRecord || photoz.tables.length === 0}
+                    onClick={() => setPhotozCatalogOpen(true)}
+                  >
+                    {photoz.isFetching ? <CircularProgress size={24} /> : <GradientIcon />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
           </Stack>
         </Toolbar>
 
@@ -128,6 +152,9 @@ export default function TargetDetail(props) {
         )}
       </Box>
       {catalog?.is_owner && (<AnnotationPanel />)}
+      {showPhotoz && (
+        <PhotozCatalogDialog open={photozCatalogOpen} onClose={() => setPhotozCatalogOpen(false)} photoz={photoz} />
+      )}
     </Stack>
 
   );

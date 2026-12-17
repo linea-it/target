@@ -21,21 +21,23 @@ import ShapeSelect from '@/components/Aladin/CatalogControls/ShapeSelect';
 import ColormapSelect from '@/components/Aladin/CatalogControls/ColormapSelect';
 import { colormapGradientCss } from '@/components/Aladin/photozColors';
 import { MAX_SEARCH_FACTOR, MAX_SEARCH_RADIUS_DEG, formatAngle } from '@/components/Aladin/neighborClusters';
-import { PHOTOZ_FILTERS, PHOTOZ_PAGE_SIZE, PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP } from '@/components/Aladin/photoz';
+import { PHOTOZ_CENTER_TARGET, PHOTOZ_FILTERS, PHOTOZ_PAGE_SIZE, PHOTOZ_Z_BOUNDS, Z_SLIDER_STEP } from '@/components/Aladin/photoz';
 import ColumnValuesFilter from './ColumnValuesFilter';
 
 /**
  * Diálogo do photo-z: fontes de uma tabela de photo-z ao redor do cluster
- * exibido, cada uma desenhada com o shape escolhido e a cor do seu z no
- * colormap. O usuário escolhe a tabela, o raio da busca (fator × raio do
- * cluster, com teto), o intervalo de z e, se a tabela tiver as colunas, os
- * surveys/sources (filtram a busca) e o estilo.
+ * ou target exibido, cada uma desenhada com o shape escolhido e a cor do seu
+ * z no colormap. O usuário escolhe a tabela, o raio da busca (no cluster,
+ * fator × raio do cluster com teto; no target, o raio em graus), o intervalo
+ * de z e, se a tabela tiver as colunas, os surveys/sources (filtram a busca)
+ * e o estilo.
  *
  * `photoz` é o retorno do usePhotoz do componente que abre o diálogo (o
  * estado vive lá e no useAladin, não aqui).
  */
 export default function PhotozCatalogDialog({ open, onClose, photoz }) {
   const {
+    centerKind,
     tables,
     tablesLoading,
     table,
@@ -71,6 +73,8 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
     setRange([params.zMin, params.zMax]);
   }, [params.factor, params.maxRadiusDeg, params.sourceSize, params.zMin, params.zMax]);
 
+  const isTarget = centerKind === PHOTOZ_CENTER_TARGET;
+  const centerLabel = isTarget ? 'target' : 'cluster';
   const hasTables = tables.length > 0;
   const disabled = !table;
 
@@ -84,7 +88,7 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
 
   const renderStatus = () => {
     if (!hasRecord) {
-      return <Typography variant="body2" color="text.secondary">Select a cluster first.</Typography>;
+      return <Typography variant="body2" color="text.secondary">Select a {centerLabel} first.</Typography>;
     }
     if (!enabled) {
       return (
@@ -139,7 +143,7 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
               label="Photo-z table"
               value={table?.id ?? ''}
               onChange={(event) => setTableId(event.target.value)}
-              helperText="Sources around the selected cluster, colored by their photo-z value."
+              helperText={`Sources around the selected ${centerLabel}, colored by their photo-z value.`}
             >
               {tables.map((t) => (
                 <MenuItem key={t.id} value={t.id}>
@@ -149,7 +153,8 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
             </TextField>
 
             <Stack direction="row" spacing={3}>
-              <Box sx={{ flex: 1 }}>
+              {/* O target não tem raio: a busca usa só o raio em graus. */}
+              {!isTarget && (<Box sx={{ flex: 1 }}>
                 <Typography id="photoz-factor-label" variant="body2" color="text.secondary">
                   Search radius (× cluster)
                 </Typography>
@@ -163,10 +168,10 @@ export default function PhotozCatalogDialog({ open, onClose, photoz }) {
                   step={1}
                   valueLabelDisplay="auto"
                 />
-              </Box>
+              </Box>)}
               <Box sx={{ flex: 1 }}>
                 <Typography id="photoz-max-radius-label" variant="body2" color="text.secondary">
-                  Max radius (deg)
+                  {isTarget ? 'Search radius (deg)' : 'Max radius (deg)'}
                 </Typography>
                 <Slider
                   aria-labelledby="photoz-max-radius-label"

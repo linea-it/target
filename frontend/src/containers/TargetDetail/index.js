@@ -6,12 +6,26 @@ import TargetProperties from "@/components/TargetProperties";
 
 import { useAladinContext } from '@/components/Aladin/AladinContext';
 import AladinViewer from '@/components/Aladin/AladinViewer';
+import Box from '@mui/material/Box';
+import Toolbar from '@mui/material/Toolbar';
+import Tooltip from '@mui/material/Tooltip';
+import IconButton from '@mui/material/IconButton';
+import CircularProgress from '@mui/material/CircularProgress';
+import GradientIcon from '@mui/icons-material/Gradient';
+import PhotozCatalogDialog from '@/components/Aladin/PhotozCatalogDialog';
+import { usePhotoz } from '@/components/Aladin/usePhotoz';
+import { PHOTOZ_CENTER_TARGET } from '@/components/Aladin/photoz';
 
 
 
 export default function TargetDetailContainer({ catalog, record }) {
 
   const { isReady, setTarget, aladinRef, setImageSurvey } = useAladinContext();
+
+  // Fontes de photo-z ao redor do target (só para catálogos de targets).
+  const showPhotoz = catalog?.catalog_type === 'target';
+  const [photozCatalogOpen, setPhotozCatalogOpen] = React.useState(false);
+  const photoz = usePhotoz(showPhotoz ? catalog : null, record, PHOTOZ_CENTER_TARGET);
 
   useEffect(() => {
     // Quando o catalogo tem uma imagem/survey default
@@ -55,11 +69,32 @@ export default function TargetDetailContainer({ catalog, record }) {
         <Paper sx={{
           height: '100%',
           display: 'flex',
+          flexDirection: 'column',
           minHeight: 420,
         }}
         >
-          <AladinViewer />
+          {showPhotoz && (
+            <Toolbar variant="dense">
+              <Tooltip title={photoz.tables.length > 0 ? 'Photo-z catalogs' : 'No photo-z table available'}>
+                <span>
+                  <IconButton
+                    aria-label="photoz-catalog"
+                    disabled={!record || photoz.tables.length === 0}
+                    onClick={() => setPhotozCatalogOpen(true)}
+                  >
+                    {photoz.isFetching ? <CircularProgress size={24} /> : <GradientIcon />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </Toolbar>
+          )}
+          <Box sx={{ position: 'relative', flexGrow: 1, display: 'flex' }}>
+            <AladinViewer />
+          </Box>
         </Paper>
+        {showPhotoz && (
+          <PhotozCatalogDialog open={photozCatalogOpen} onClose={() => setPhotozCatalogOpen(false)} photoz={photoz} />
+        )}
       </Grid>
     </Grid>
   );
